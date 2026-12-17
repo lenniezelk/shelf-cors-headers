@@ -34,35 +34,37 @@ Response syncHandler(Request request,
 }
 
 void main() {
-  test('cors headers set in response', () {
+  test('default cors headers set in response', () {
     var handler =
         const Pipeline().addMiddleware(corsHeaders()).addHandler(syncHandler);
 
     return makeSimpleRequest(handler).then((response) {
-      expect(response.headers[ACCESS_CONTROL_ALLOW_ORIGIN], _allowedOrigin);
+      expect(response.headers[ACCESS_CONTROL_ALLOW_ORIGIN], '*');
       expect(response.headers[ACCESS_CONTROL_EXPOSE_HEADERS], '');
-      expect(response.headers[ACCESS_CONTROL_ALLOW_CREDENTIALS], 'true');
+      expect(response.headers[ACCESS_CONTROL_ALLOW_CREDENTIALS], isNull);
       expect(response.headers[ACCESS_CONTROL_ALLOW_METHODS],
           'DELETE,GET,OPTIONS,PATCH,POST,PUT');
       expect(response.headers[ACCESS_CONTROL_ALLOW_HEADERS],
           'accept,accept-encoding,authorization,content-type,dnt,origin,user-agent');
       expect(response.headers[ACCESS_CONTROL_MAX_AGE], '86400');
+      expect(response.headers[VARY], isNull);
     });
   });
 
-  test('cors headers set in options request', () {
+  test('default cors headers set in options request', () {
     var handler =
         const Pipeline().addMiddleware(corsHeaders()).addHandler(syncHandler);
 
     return makeSimpleRequest(handler, method: 'OPTIONS').then((response) {
-      expect(response.headers[ACCESS_CONTROL_ALLOW_ORIGIN], _allowedOrigin);
+      expect(response.headers[ACCESS_CONTROL_ALLOW_ORIGIN], '*');
       expect(response.headers[ACCESS_CONTROL_EXPOSE_HEADERS], '');
-      expect(response.headers[ACCESS_CONTROL_ALLOW_CREDENTIALS], 'true');
+      expect(response.headers[ACCESS_CONTROL_ALLOW_CREDENTIALS], isNull);
       expect(response.headers[ACCESS_CONTROL_ALLOW_METHODS],
           'DELETE,GET,OPTIONS,PATCH,POST,PUT');
       expect(response.headers[ACCESS_CONTROL_ALLOW_HEADERS],
           'accept,accept-encoding,authorization,content-type,dnt,origin,user-agent');
       expect(response.headers[ACCESS_CONTROL_MAX_AGE], '86400');
+      expect(response.headers[VARY], isNull);
     });
   });
 
@@ -77,9 +79,9 @@ void main() {
         .addHandler(syncHandler);
 
     return makeSimpleRequest(handler).then((response) {
-      expect(response.headers[ACCESS_CONTROL_ALLOW_ORIGIN], _allowedOrigin);
+      expect(response.headers[ACCESS_CONTROL_ALLOW_ORIGIN], '*');
       expect(response.headers[ACCESS_CONTROL_EXPOSE_HEADERS], '');
-      expect(response.headers[ACCESS_CONTROL_ALLOW_CREDENTIALS], 'true');
+      expect(response.headers[ACCESS_CONTROL_ALLOW_CREDENTIALS], isNull);
       expect(response.headers[ACCESS_CONTROL_ALLOW_METHODS],
           'DELETE,GET,OPTIONS,PATCH,POST,PUT');
       expect(response.headers[ACCESS_CONTROL_ALLOW_HEADERS],
@@ -91,7 +93,8 @@ void main() {
     });
   });
 
-  test('disallowed origin', () async {
+  test('custom originChecker reflects allowed origin with Vary: Origin',
+      () async {
     final allowed = 'https://allowed.com';
     final rejected = 'https://rejected.com';
     var handler = const Pipeline()
@@ -100,9 +103,116 @@ void main() {
 
     final response = await makeSimpleRequest(handler, origin: allowed);
     expect(response.headers[ACCESS_CONTROL_ALLOW_ORIGIN], allowed);
+    expect(response.headers[ACCESS_CONTROL_ALLOW_CREDENTIALS], isNull);
+    expect(response.headers[VARY], 'Origin');
+
+    final optionsResponse =
+        await makeSimpleRequest(handler, method: 'OPTIONS', origin: allowed);
+    expect(optionsResponse.headers[ACCESS_CONTROL_ALLOW_ORIGIN], allowed);
+    expect(optionsResponse.headers[VARY], 'Origin');
 
     final response2 = await makeSimpleRequest(handler, origin: rejected);
     expect(response2.headers[ACCESS_CONTROL_ALLOW_ORIGIN], isNull);
+  });
+
+  test('credentialed CORS works with explicit originChecker', () async {
+    final allowed = 'https://allowed.com';
+    var handler = const Pipeline()
+        .addMiddleware(corsHeaders(
+          originChecker: originOneOf([allowed]),
+          headers: {ACCESS_CONTROL_ALLOW_CREDENTIALS: 'true'},
+        ))
+        .addHandler(syncHandler);
+
+    final response = await makeSimpleRequest(handler, origin: allowed);
+    expect(response.headers[ACCESS_CONTROL_ALLOW_ORIGIN], allowed);
+    expect(response.headers[ACCESS_CONTROL_ALLOW_CREDENTIALS], 'true');
+    expect(response.headers[VARY], 'Origin');
+  });
+
+  test('credentialed CORS works with explicit static Access-Control-Allow-Origin',
+      () async {
+    final allowed = 'https://allowed.com';
+    var handler = const Pipeline()
+        .addMiddleware(corsHeaders(
+          headers: {
+            ACCESS_CONTROL_ALLOW_ORIGIN: allowed,
+            ACCESS_CONTROL_ALLOW_CREDENTIALS: 'true',
+          },
+        ))
+        .addHandler(syncHandler);
+
+    final response = await makeSimpleRequest(handler, origin: allowed);
+    expect(response.headers[ACCESS_CONTROL_ALLOW_ORIGIN], allowed);
+    expect(response.headers[ACCESS_CONTROL_ALLOW_CREDENTIALS], 'true');
+    expect(response.headers[VARY], 'Origin');
+  });
+
+  test('throws ArgumentError when credentials enabled with originAllowAll', () {
+    expect(
+      () => corsHeaders(
+        headers: {ACCESS_CONTROL_ALLOW_CREDENTIALS: 'true'},
+      ),
+      throwsArgumentError,
+    );
+
+    expect(
+      () => corsHeaders(
+        headers: {'access-control-allow-credentials': 'TRUE'},
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test('throws ArgumentError when credentials enabled with wildcard origin',
+      () {
+    expect(
+      () => corsHeaders(
+        headers: {
+          ACCESS_CONTROL_ALLOW_ORIGIN: '*',
+          ACCESS_CONTROL_ALLOW_CREDENTIALS: 'true',
+        },
+      ),
+      throwsArgumentError,
+    );
+
+    expect(
+      () => corsHeaders(
+        originChecker: originOneOf(['https://allowed.com']),
+        headers: {
+          ACCESS_CONTROL_ALLOW_ORIGIN: '*',
+          ACCESS_CONTROL_ALLOW_CREDENTIALS: 'true',
+        },
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test('merges Vary: Origin with existing response Vary header', () async {
+    final allowed = 'https://allowed.com';
+    var handler = const Pipeline()
+        .addMiddleware(corsHeaders(originChecker: originOneOf([allowed])))
+        .addHandler((request) => syncHandler(
+              request,
+              headers: {'Vary': 'Accept-Encoding'},
+            ));
+
+    final response = await makeSimpleRequest(handler, origin: allowed);
+    expect(response.headersAll[VARY], ['Accept-Encoding', 'Origin']);
+    expect(response.headers[VARY], 'Accept-Encoding,Origin');
+  });
+
+  test('does not duplicate Origin in existing Vary header', () async {
+    final allowed = 'https://allowed.com';
+    var handler = const Pipeline()
+        .addMiddleware(corsHeaders(originChecker: originOneOf([allowed])))
+        .addHandler((request) => syncHandler(
+              request,
+              headers: {'Vary': 'Accept-Encoding, Origin'},
+            ));
+
+    final response = await makeSimpleRequest(handler, origin: allowed);
+    expect(response.headers[VARY], 'Accept-Encoding, Origin');
   });
 
   test('user provided headers not overwritten', () {
@@ -121,17 +231,23 @@ void main() {
     });
   });
 
-  test('user can override "Access-Control-Allow-Origin"', () {
-    final headers = {'Access-Control-Allow-Origin': '*'};
-
-    var handler = const Pipeline()
-        .addMiddleware(corsHeaders(headers: headers))
+  test('user can override "Access-Control-Allow-Origin"', () async {
+    var wildcardHandler = const Pipeline()
+        .addMiddleware(corsHeaders(headers: {'Access-Control-Allow-Origin': '*'}))
         .addHandler(syncHandler);
 
-    return makeSimpleRequest(handler,
-        headers: {'my-custom-header': 'other-value'}).then((response) {
-      expect(response.headers['Access-Control-Allow-Origin'], '*');
-      expect(response.headers['Vary'], 'Origin');
-    });
+    final wildcardResponse = await makeSimpleRequest(wildcardHandler);
+    expect(wildcardResponse.headers['Access-Control-Allow-Origin'], '*');
+    expect(wildcardResponse.headers['Vary'], isNull);
+
+    var specificHandler = const Pipeline()
+        .addMiddleware(corsHeaders(
+            headers: {'Access-Control-Allow-Origin': 'https://example.com'}))
+        .addHandler(syncHandler);
+
+    final specificResponse = await makeSimpleRequest(specificHandler);
+    expect(specificResponse.headers['Access-Control-Allow-Origin'],
+        'https://example.com');
+    expect(specificResponse.headers['Vary'], 'Origin');
   });
 }
