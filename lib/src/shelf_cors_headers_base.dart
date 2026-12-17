@@ -1,3 +1,4 @@
+// ignore_for_file: constant_identifier_names
 import 'package:shelf/shelf.dart';
 
 const ACCESS_CONTROL_ALLOW_ORIGIN = 'Access-Control-Allow-Origin';
@@ -120,40 +121,40 @@ Middleware corsHeaders({
         return handler(request);
       }
 
-      final _headers = <String, List<String>>{
+      final mergedHeaders = <String, List<String>>{
         ..._defaultHeadersAll,
         ...?headersAll,
       };
 
-      _headers.removeWhere(
+      mergedHeaders.removeWhere(
         (key, _) =>
             key.toLowerCase() == ACCESS_CONTROL_ALLOW_ORIGIN.toLowerCase(),
       );
 
       final bool shouldVaryOrigin;
       if (userAllowOrigin != null) {
-        _headers[ACCESS_CONTROL_ALLOW_ORIGIN] = [userAllowOrigin];
+        mergedHeaders[ACCESS_CONTROL_ALLOW_ORIGIN] = [userAllowOrigin];
         shouldVaryOrigin =
             userAllowOrigin != '*' || originChecker != originAllowAll;
       } else if (originChecker == originAllowAll) {
-        _headers[ACCESS_CONTROL_ALLOW_ORIGIN] = ['*'];
+        mergedHeaders[ACCESS_CONTROL_ALLOW_ORIGIN] = ['*'];
         shouldVaryOrigin = false;
       } else {
-        _headers[ACCESS_CONTROL_ALLOW_ORIGIN] = [origin];
+        mergedHeaders[ACCESS_CONTROL_ALLOW_ORIGIN] = [origin];
         shouldVaryOrigin = true;
       }
 
       if (request.method == 'OPTIONS') {
         if (shouldVaryOrigin) {
-          _addVaryOrigin(_headers);
+          _addVaryOrigin(mergedHeaders);
         }
-        return Response.ok(null, headers: _headers);
+        return Response.ok(null, headers: mergedHeaders);
       }
 
       final response = await handler(request);
 
       final responseHeaders = <String, List<String>>{
-        ..._headers,
+        ...mergedHeaders,
         ...response.headersAll,
       };
       if (shouldVaryOrigin) {

@@ -5,12 +5,10 @@ homepage: https://pub.dev/packages/shelf_cors_headers
 repository: https://github.com/lenniezelk/shelf-cors-headers
 # homepage: https://www.example.com
 environment:
-  sdk: '>=2.12.0 <3.0.0'
+  sdk: '>=2.12.0 <4.0.0'
 
-#dependencies:
-#  path: ^1.7.0
 dev_dependencies:
-  pedantic: ^1.9.0
+  lints: ^2.0.0
   test: ^1.14.4
 
 dependencies:
